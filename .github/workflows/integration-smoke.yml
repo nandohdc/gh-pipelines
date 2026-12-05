@@ -142,7 +142,8 @@ jobs:
 
           issue_body="$(printf 'Integration smoke failed while validating %s.\n\nRun: %s\n' "${CONSUMER_ID}" "${RUN_URL}")"
 
-          if ! gh label list --repo "${REPOSITORY}" --limit 200 --json name --jq '.[].name' | grep -qx "${issue_label}"; then
+          labels="$(gh label list --repo "${REPOSITORY}" --limit 200 --json name --jq '.[].name')"
+          if ! grep -qx "${issue_label}" <<< "${labels}"; then
             gh label create "${issue_label}" --repo "${REPOSITORY}" --color "${issue_color}" --description "${issue_description}"
           fi
 
