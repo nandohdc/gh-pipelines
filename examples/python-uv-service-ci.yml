@@ -1,4 +1,5 @@
-# Replace the ref with a reviewed release tag or commit that contains this workflow.
+# Copy this Caller workflow to your Python Workflow consumer.
+# Replace the ref with a reviewed release tag or commit containing the workflow.
 name: ci
 on: [push, pull_request]
 
