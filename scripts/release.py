@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 import re
@@ -15,7 +14,7 @@ import tempfile
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 REQUIRED_CI_CHECKS: Tuple[Tuple[str, str], ...] = (
     (".github/workflows/lint.yml", "lint"),
@@ -469,7 +468,7 @@ class GhCliGitHub:
             )
             if existing is not None:
                 return _smoke_outcome_to_dict(existing)
-            with _candidate_checkout_dir(self._workdir, candidate_sha) as candidate_dir:
+            with candidate_smoke.export_candidate_tree(self._workdir, candidate_sha) as candidate_dir:
                 smoke_config = candidate_smoke.CandidateSmokeConfig(
                     candidate_sha=candidate_sha,
                     source_repo=self._repository,
@@ -501,31 +500,6 @@ def _resolve_release_type(labels: List[str]) -> Optional[str]:
         if label_name in label_set:
             return release_type
     return None
-
-
-@contextlib.contextmanager
-def _candidate_checkout_dir(workdir: Path, candidate_sha: str) -> Iterator[Path]:
-    head_result = _run_cmd(["git", "rev-parse", "HEAD"], workdir)
-    if head_result.returncode == 0 and head_result.stdout.strip().lower() == candidate_sha.lower():
-        yield workdir
-        return
-    exists_result = _run_cmd(["git", "cat-file", "-e", f"{candidate_sha}^{{commit}}"], workdir)
-    if exists_result.returncode != 0:
-        yield workdir
-        return
-    with tempfile.TemporaryDirectory(prefix="release-smoke-") as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        add_result = _run_cmd(
-            ["git", "worktree", "add", "--detach", str(tmp_path), candidate_sha],
-            workdir,
-        )
-        if add_result.returncode != 0:
-            yield workdir
-            return
-        try:
-            yield tmp_path
-        finally:
-            _run_cmd(["git", "worktree", "remove", "--force", str(tmp_path)], workdir)
 
 
 def _extract_run_id_from_details_url(details_url: Any) -> Optional[int]:

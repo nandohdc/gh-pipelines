@@ -83,6 +83,7 @@ def _make_success_jobs(sha: str, include_cross_repo: bool = True) -> List[Dict[s
         {"name": "smoke-ci-node / test", "status": "completed", "conclusion": "success"},
         {"name": "smoke-ci-python / lint", "status": "completed", "conclusion": "success"},
         {"name": "smoke-ci-python / test", "status": "completed", "conclusion": "success"},
+        {"name": "smoke-ci-python-uv / locked lint and test", "status": "completed", "conclusion": "success"},
         {"name": "smoke-ci-terraform / fmt", "status": "completed", "conclusion": "success"},
         {"name": "smoke-ci-terraform / validate", "status": "completed", "conclusion": "success"},
         {"name": "smoke-direct-actions", "status": "completed", "conclusion": "success"},
@@ -139,6 +140,34 @@ def _create_bare_consumer_remote(tmp_path: Path) -> Path:
 
 
 class CandidateSmokeTests(unittest.TestCase):
+    def test_export_uses_committed_inputs_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for directory in ("tests/fixtures", "actions", ".github/workflows"):
+                path = repo / directory
+                path.mkdir(parents=True)
+                (path / "tracked.txt").write_text("committed")
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(
+                [
+                    "git", "-C", str(repo), "-c", "user.name=Test",
+                    "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+                    "commit", "-qm", "Synthetic candidate",
+                ],
+                check=True,
+            )
+            sha = subprocess.check_output(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True,
+            ).strip()
+            (repo / "tests/fixtures/tracked.txt").write_text("uncommitted")
+            (repo / "tests/fixtures/local-cache.txt").write_text("must stay local")
+
+            with candidate_smoke.export_candidate_tree(repo, sha) as source:
+                fixture = source / "tests/fixtures"
+                self.assertEqual((fixture / "tracked.txt").read_text(), "committed")
+                self.assertFalse((fixture / "local-cache.txt").exists())
+
     """Behavior tests for synthetic candidate consumer generation and verification."""
 
     def test_prepare_candidate_smoke_tree_rewrites_nested_actions_and_injects_provenance(
@@ -212,6 +241,12 @@ class CandidateSmokeTests(unittest.TestCase):
                 )
             )
             jobs = smoke_wf["jobs"]
+            self.assertEqual(
+                jobs["smoke-ci-python-uv"]["uses"],
+                f"nandohdc/gh-pipelines-hosted-acceptance/.github/workflows/candidate-ci-python-uv.yml@{smoke_branch}",
+            )
+            self.assertIn("smoke-ci-python-uv", jobs["candidate-smoke-result"]["needs"])
+            self.assertTrue((workspace / "tests" / "fixtures" / "python-uv" / "uv.lock").is_file())
             self.assertEqual(
                 jobs["smoke-ci-go"]["uses"],
                 f"nandohdc/gh-pipelines-hosted-acceptance/.github/workflows/candidate-ci-go.yml@{smoke_branch}",
@@ -323,6 +358,27 @@ class CandidateSmokeTests(unittest.TestCase):
         )
         self.assertIsNotNone(matched)
         self.assertEqual(matched.run_id, 9001)
+
+    def test_verified_run_requires_exact_successful_uv_job(self) -> None:
+        run = {"id": 9001, "status": "completed", "conclusion": "success"}
+        jobs = [
+            job for job in _make_success_jobs(SAMPLE_SHA)
+            if job["name"] != "smoke-ci-python-uv / locked lint and test"
+        ]
+        for uv_job in (
+            None,
+            {"name": "smoke-ci-python-uv / unrelated", "status": "completed", "conclusion": "success"},
+            {"name": "smoke-ci-python-uv / locked lint and test", "status": "completed", "conclusion": "skipped"},
+        ):
+            with self.subTest(uv_job=uv_job), self.assertRaisesRegex(
+                candidate_smoke.CandidateSmokeError, "missing_smoke_job",
+            ):
+                candidate_smoke.verify_candidate_smoke_run(
+                    run,
+                    jobs if uv_job is None else jobs + [uv_job],
+                    expected_candidate_sha=SAMPLE_SHA,
+                    consumer_repo="nandohdc/gh-pipelines-hosted-acceptance",
+                )
 
     def test_unprovisioned_credentials_fail_closed(self) -> None:
         clean_env = {k: v for k, v in os.environ.items() if k not in (
