@@ -23,6 +23,8 @@ Notes:
 
 ### Added
 
+- `ci-python-uv.yml` (#224) runs Ruff and pytest from a committed uv lock and requires the locked CI job in candidate smoke evidence.
+
 - `scripts/helm_environment.py` (`#188`): added GitHub Environment protection verifier (`verify`) checking environment existence, `required_reviewers`, and default-branch deployment policies so merely named/unprotected environments cannot satisfy protected manual deployment acceptance.
 - `examples/helm-deploy-manual.yml` (`#188`): added Caller workflow example for explicitly opted-in protected manual Helm deployments (`allow-manual-deploy: true` + `environment`).
 - `docs/adr/0001-major-lineage-releases.md` and `CONTEXT.md`: documented the multi-lineage versioning model (`Major lineage`, `Floating major tag`, `Exact release tag`, `Maintenance branch`) and `release/v[0-9]+` maintenance route.

@@ -196,6 +196,14 @@ jobs:
 
   # NOTE: Local self-tests cannot catch cross-repo path resolution bugs — ./actions/* resolves fine
   # from within this repo but fails when the workflow is invoked from an external Caller workflow.
+  test-ci-python-uv:
+    name: test ci-python-uv caller
+    uses: ./.github/workflows/ci-python-uv.yml
+    with:
+      working-directory: tests/fixtures/python-uv
+      python-version: "3.12.13"
+      runner-label: ubuntu-latest
+
   test-ci-terraform:
     name: test ci-terraform caller
     uses: ./.github/workflows/ci-terraform.yml

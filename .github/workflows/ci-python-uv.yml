@@ -1,0 +1,85 @@
+# Run Ruff and pytest from one committed uv lock.
+# Example Caller workflow: see examples/python-uv-service-ci.yml
+name: Python CI (uv)
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: Python version to install for the locked project.
+        type: string
+        required: false
+        default: "3.12"
+      working-directory:
+        description: Repository-relative directory containing pyproject.toml and uv.lock.
+        type: string
+        required: false
+        default: "."
+      runner-label:
+        description: Runner label. An empty value selects ubuntu-latest.
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  locked-ci:
+    name: locked lint and test
+    runs-on: ${{ inputs.runner-label != '' && inputs.runner-label || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Require tracked project and lock
+        run: |
+          set -euo pipefail
+          git ls-files --error-unmatch -- pyproject.toml uv.lock
+          test -f pyproject.toml
+          test -f uv.lock
+
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        with:
+          version: "0.13.13"
+          working-directory: ${{ inputs.working-directory }}
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+          cache-suffix: python-${{ inputs.python-version }}
+
+      - name: Install locked dependencies
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          uv sync --locked --no-default-groups --group ci --no-python-downloads
+
+      - name: Lint
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          uv run --no-sync python -m ruff check .
+
+      - name: Test
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          uv run --no-sync python -m pytest
