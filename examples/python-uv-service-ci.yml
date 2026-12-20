@@ -1,0 +1,13 @@
+# Copy this Caller workflow to your Python Workflow consumer.
+# Replace the ref with a reviewed release tag or commit containing the workflow.
+name: ci
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: nandohdc/gh-pipelines/.github/workflows/ci-python-uv.yml@v2
+    with:
+      python-version: "3.12"

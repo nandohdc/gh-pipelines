@@ -25,6 +25,7 @@ Sonar workflows are deprecated across the environment. Existing `v1` interfaces 
 | **Go CI** | `ci-go.yml` | Lint, test, coverage, vuln scan for Go services |
 | **Node CI** | `ci-node.yml` | Lint, test, coverage, and audit for Node.js services |
 | **Python CI** | `ci-python.yml` | Lint, test, coverage, and audit for Python services |
+| **Locked Python CI** | `ci-python-uv.yml` | Ruff and pytest from a committed uv lock |
 | **Go CI + Sonar Bundle** | `ci-with-sonar-go.yml` | Go CI plus SonarQube scan/quality gate with Doppler token and scanner/public URL separation |
 | **Node CI + Sonar Bundle** | `ci-with-sonar-node.yml` | Node.js CI plus SonarQube scan/quality gate with Doppler token and scanner/public URL separation |
 | **Python CI + Sonar Bundle** | `ci-with-sonar-python.yml` | Python CI plus SonarQube scan/quality gate with Doppler token and scanner/public URL separation |

@@ -1648,6 +1648,7 @@ if args[:1] == ["api"]:
                 {"name": "smoke-ci-go / lint", "status": "completed", "conclusion": "success"},
                 {"name": "smoke-ci-node / lint", "status": "completed", "conclusion": "success"},
                 {"name": "smoke-ci-python / lint", "status": "completed", "conclusion": "success"},
+                {"name": "smoke-ci-python-uv / locked lint and test", "status": "completed", "conclusion": "success"},
                 {"name": "smoke-ci-terraform / fmt", "status": "completed", "conclusion": "success"},
                 {"name": "smoke-direct-actions", "status": "completed", "conclusion": "success"},
                 {"name": f"candidate-smoke-result / {sha}", "status": "completed", "conclusion": "success"},
@@ -2408,12 +2409,20 @@ class ReleaseCliProcessTest(unittest.TestCase):
     def test_gh_cli_ensure_candidate_smoke_forwards_token_to_run_candidate_smoke(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _, work, sha = _create_repo_with_bare_remote(root)
+            _, work, _ = _create_repo_with_bare_remote(root)
+            for directory in ("tests/fixtures", "actions", ".github/workflows"):
+                path = work / directory
+                path.mkdir(parents=True, exist_ok=True)
+                (path / "fixture.txt").write_text("committed smoke input\n", encoding="utf-8")
+            _git(work, "add", "tests", "actions", ".github")
+            _git(work, "commit", "-m", "test: add committed smoke inputs")
+            sha = _git(work, "rev-parse", "HEAD")
             from scripts import candidate_smoke
 
             captured_kwargs: dict = {}
 
             def fake_run_candidate_smoke(smoke_config, consumer_github, **kwargs):
+                self.assertTrue((smoke_config.candidate_dir / "tests/fixtures/fixture.txt").is_file())
                 captured_kwargs["smoke_config"] = smoke_config
                 captured_kwargs["consumer_github"] = consumer_github
                 captured_kwargs.update(kwargs)

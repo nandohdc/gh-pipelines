@@ -105,6 +105,17 @@ Do not add new Sonar required checks. For each existing Consumer repository, ver
 
 ## Synthetic Consumer & Candidate Smoke
 
+The locked Python workflow is exercised on the existing hosted synthetic consumer
+with its committed `tests/fixtures/python-uv/uv.lock`. The staged workflow is
+copied from the candidate and runs alongside the existing pip fixture. Candidate
+promotion requires the exact `smoke-ci-python-uv / locked lint and test` job to
+complete successfully. A missing, skipped or differently named job cannot satisfy
+that check. This hosted fixture does not qualify a consumer's ARC runner.
+
+Release automation and the maintainer CLI export smoke inputs from the nominated
+Git commit before staging the public synthetic consumer. Untracked files,
+uncommitted edits, and local virtual environments stay in the maintainer checkout.
+
 Unlike `Integration smoke` (which only lints downstream Canary Caller workflows without executing them), **Candidate smoke** executes candidate reusable workflows and affected composite actions on GitHub-hosted `ubuntu-latest` runners inside the dedicated non-production **Synthetic consumer repository** (`nandohdc/gh-pipelines-hosted-acceptance`).
 
 ### Execution & Dispatch Contract

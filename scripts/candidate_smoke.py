@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -11,13 +12,14 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Protocol, Sequence, Tuple
 
 DEFAULT_SOURCE_REPO = "nandohdc/gh-pipelines"
 
@@ -46,6 +48,7 @@ _CORE_REQUIRED_PREFIXES = (
     "smoke-ci-terraform",
     "smoke-direct-actions",
 )
+_REQUIRED_UV_JOB = "smoke-ci-python-uv / locked lint and test"
 _DIRECT_ACTION_NAMES = (
     "setup-go",
     "setup-node",
@@ -58,6 +61,7 @@ _CANDIDATE_WORKFLOW_FILES = (
     ("ci-go.yml", "candidate-ci-go.yml"),
     ("ci-node.yml", "candidate-ci-node.yml"),
     ("ci-python.yml", "candidate-ci-python.yml"),
+    ("ci-python-uv.yml", "candidate-ci-python-uv.yml"),
     ("ci-terraform.yml", "candidate-ci-terraform.yml"),
     ("helm-deploy.yml", "candidate-helm-deploy.yml"),
 )
@@ -376,6 +380,38 @@ def _validate_sha(sha: str) -> str:
     return normalized
 
 
+@contextlib.contextmanager
+def export_candidate_tree(workdir: Path, candidate_sha: str) -> Iterator[Path]:
+    """Export only committed smoke inputs before staging in the public consumer."""
+    sha = _validate_sha(candidate_sha)
+    with tempfile.TemporaryDirectory(prefix="smoke-inputs-") as tmp:
+        root = Path(tmp)
+        archive = root / "candidate.tar"
+        with archive.open("wb") as stream:
+            result = subprocess.run(
+                [
+                    "git", "archive", "--format=tar", sha, "--",
+                    "tests/fixtures", "actions", ".github/workflows",
+                ],
+                cwd=workdir,
+                stdout=stream,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        if result.returncode != 0:
+            raise CandidateSmokeError(f"Could not export committed smoke inputs for {sha}.")
+        source = root / "source"
+        try:
+            with tarfile.open(archive) as bundle:
+                members = bundle.getmembers()
+                if any(not (member.isfile() or member.isdir()) for member in members):
+                    raise CandidateSmokeError("Committed smoke inputs must be regular files and directories.")
+                bundle.extractall(source, members=members, filter="data")
+        except (OSError, tarfile.TarError) as exc:
+            raise CandidateSmokeError(f"Could not unpack committed smoke inputs for {sha}.") from exc
+        yield source
+
+
 def _ensure_helm_fixture(fixtures_dst: Path) -> None:
     helm_dir = fixtures_dst / "helm"
     if (helm_dir / "Chart.yaml").is_file():
@@ -499,6 +535,14 @@ def _build_candidate_smoke_workflow(
                 "lint-paths": "tests/fixtures/python/src tests/fixtures/python/tests",
                 "test-paths": "tests/fixtures/python/tests",
                 "run-audit": False,
+                "runner-label": "ubuntu-latest",
+            },
+        },
+        "smoke-ci-python-uv": {
+            "uses": f"{config.consumer_repo}/.github/workflows/candidate-ci-python-uv.yml@{smoke_branch}",
+            "with": {
+                "working-directory": "tests/fixtures/python-uv",
+                "python-version": "3.12.13",
                 "runner-label": "ubuntu-latest",
             },
         },
@@ -828,6 +872,11 @@ def verify_candidate_smoke_run(
                 f"missing_smoke_job: Candidate smoke run {run_id} missing successful '{prefix}' job."
             )
 
+    if _REQUIRED_UV_JOB not in verified_names:
+        raise CandidateSmokeError(
+            f"missing_smoke_job: Candidate smoke run {run_id} missing successful '{_REQUIRED_UV_JOB}' job."
+        )
+
     return CandidateSmokeOutcome(
         status="passed",
         reason="verified",
@@ -1059,18 +1108,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     f"for {args.candidate_sha} in {args.consumer_repo}."
                 )
         else:
-            config = CandidateSmokeConfig(
-                candidate_sha=args.candidate_sha,
-                source_repo=args.source_repo,
-                consumer_repo=args.consumer_repo,
-                candidate_dir=Path(args.candidate_dir),
-                request_id=args.request_id,
-                scenario=args.scenario,
-                include_cross_repo_call=not args.no_cross_repo_call,
-                timeout_seconds=args.timeout_seconds,
-                poll_interval_seconds=args.poll_interval_seconds,
-            )
-            outcome = run_candidate_smoke(config, github, token=token)
+            with export_candidate_tree(Path(args.candidate_dir), args.candidate_sha) as candidate_dir:
+                config = CandidateSmokeConfig(
+                    candidate_sha=args.candidate_sha,
+                    source_repo=args.source_repo,
+                    consumer_repo=args.consumer_repo,
+                    candidate_dir=candidate_dir,
+                    request_id=args.request_id,
+                    scenario=args.scenario,
+                    include_cross_repo_call=not args.no_cross_repo_call,
+                    timeout_seconds=args.timeout_seconds,
+                    poll_interval_seconds=args.poll_interval_seconds,
+                )
+                outcome = run_candidate_smoke(config, github, token=token)
         print(
             f"Candidate smoke: status={outcome.status} reason={outcome.reason} "
             f"candidate_sha={outcome.candidate_sha} consumer_repo={outcome.consumer_repo} "

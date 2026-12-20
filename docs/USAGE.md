@@ -269,6 +269,36 @@ jobs:
 
 ---
 
+### ci-python-uv.yml — Locked Python lint and test
+
+Commit `pyproject.toml` and `uv.lock` together. Declare Ruff and pytest in the
+project's `[dependency-groups].ci` group and keep their policy in project
+configuration. The workflow uses the configured Python interpreter and a fixed uv
+version to run `uv sync --locked --no-default-groups --group ci`. Then it runs
+`ruff check .` and `pytest` in the resulting environment without another sync.
+The lock must be current on both cache hits and misses. Commit any dependency
+changes with a refreshed lock. Pin build requirements in the project when the
+build backend itself must be reproducible.
+
+| Input | Default | Behavior |
+| --- | --- | --- |
+| `python-version` | `3.12` | Python interpreter to install. Pass the exact patch version when required. |
+| `working-directory` | `.` | Repository-relative project directory containing both files. |
+| `runner-label` | empty | Use `ubuntu-latest` by default. An explicit runner label waits for that runner. |
+
+Use a reviewed published reference when adopting the workflow. The dependency lock
+does not guarantee that a wheel exists for every interpreter and runner architecture.
+The synthetic acceptance fixture runs on Linux x64. Qualify other runner families
+in the calling project before switching required checks. See the
+[example](../examples/python-uv-service-ci.yml) and
+[decision record](adr/0002-dedicated-uv-workflow.md).
+
+Use the synthetic workflow fixture for ordinary hosted acceptance. For local
+failure-mode checks from this repository, run
+`uv run --isolated --python 3.12 --with PyYAML==6.0.2 python scripts/ci_python_uv_contract_test.py`.
+
+---
+
 ### ci-with-sonar-go.yml / ci-with-sonar-node.yml / ci-with-sonar-python.yml — Language CI + Sonar Bundle
 
 **Deprecated:** existing `v1` callers retain their behavior; use language CI without Sonar for new integrations.
